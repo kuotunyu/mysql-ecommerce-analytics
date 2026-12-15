@@ -10,7 +10,7 @@
 | | 數字 | 出處 |
 |---|---|---|
 | 索引效能實驗 | **9.2× 加速**（59.6→6.4ms，覆蓋索引；並實證 OLAP 聚合追加索引無效 ~1.0×） | [INDEX_REPORT](results/INDEX_REPORT.md) |
-| 晚到預測 | **AUC 0.750**，最強單特徵 baseline 僅 0.500、跨州規則 0.401（時間切分＋防洩漏時點特徵） | [ML_REPORT](results/ML_REPORT.md) |
+| 晚到預測 | **審查量相同時，兩版命中數接近**。原回顧與加入等待期的模型各審 1,860 筆，分別找出 199、197 筆晚到訂單 | [ML_REPORT](results/ML_REPORT.md) |
 | 客戶結構 | **96.9% 客戶只買一次**、6 個月累積二購率 3.2%——RFM/cohort 全部圍繞這個殘酷事實誠實設計 | [REPORT](reports/REPORT.md) |
 
 ## 架構流程
@@ -56,7 +56,7 @@ make all        # db-up → fetch → etl → verify → sql → mine → train
 | `verify` | `uv run python scripts/run_verify.py` |
 | `sql` | `uv run python scripts/run_sql.py`＋`uv run python scripts/run_analysis.py` |
 | `mine` | `uv run python mining/rfm_clustering.py`＋`uv run python mining/association_rules.py` |
-| `train` | `make features` 後 `uv run python ml/train.py`（開頭強制防洩漏驗證） |
+| `train` | `make features` 後 `uv run python ml/train.py` 重現原始回顧。另加 `--as-of` 做標籤可用時間敏感度分析，輸出至 `results/as_of/` |
 
 前置：Docker Desktop、[uv](https://docs.astral.sh/uv/)、`.env`（見 [.env.example](.env.example)）。
 無 Kaggle 憑證者可手動放 CSV 進 `data/raw/` 後從 `etl` 起跑。
