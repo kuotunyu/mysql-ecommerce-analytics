@@ -21,6 +21,7 @@
       模型必須贏過最強單一特徵才算數。
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -41,8 +42,6 @@ from sklearn.metrics import (average_precision_score, confusion_matrix,
                              precision_recall_curve, roc_auc_score, roc_curve)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-FIG_DIR = PROJECT_ROOT / "results" / "figs"
-METRICS_PATH = PROJECT_ROOT / "results" / "ml_metrics.json"
 SEED = 42
 
 SURFACE, INK1, INK2, MUTED, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9"
@@ -102,7 +101,38 @@ def cls_metrics(y, pred):
             "precision": round(p, 4), "recall": round(r, 4), "f1": round(f1, 4)}
 
 
+def as_of_split(frame):
+    """Fixed Olist sensitivity window. Never expose the delivery time to the learner."""
+    df = frame.drop(columns=["delivered_at"]).copy()
+    delivered = pd.to_datetime(frame["delivered_at"], errors="raise")
+    purchased = df["purchase_ts"]
+    if (delivered.isna() | purchased.isna() | (delivered < purchased)).any():
+        raise ValueError("Missing or invalid delivery timestamp")
+    train = purchased < "2018-03-01"
+    val = (purchased >= "2018-04-01") & (purchased < "2018-05-01")
+    test = (purchased >= "2018-06-01") & (purchased < "2018-09-01")
+    kept_train = train & (delivered < "2018-04-01")
+    kept_val = val & (delivered < "2018-06-01")
+    audit = {
+        "train_excluded_pending": int((train & ~kept_train).sum()),
+        "val_excluded_pending": int((val & ~kept_val).sum()),
+        "outside_windows": int((~(train | val | test)).sum()),
+    }
+    parts = [df[mask].copy() for mask in (kept_train, kept_val, test)]
+    if any(part.empty for part in parts):
+        raise ValueError("Empty as-of split")
+    return *parts, audit
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--as-of", action="store_true", help="固定月界並檢查標籤可用時間")
+    args = parser.parse_args()
+    output = PROJECT_ROOT / "results"
+    if args.as_of:
+        output = output / "as_of"
+    FIG_DIR = output / "figs"
+    METRICS_PATH = output / "ml_metrics.json"
     # ---- 紅線：時點驗證不過不准訓練 ----
     print("[gate] 執行 ml/test_features.py …")
     r = subprocess.run([sys.executable, str(PROJECT_ROOT / "ml" / "test_features.py")])
@@ -114,7 +144,12 @@ def main():
     conn = connect()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM ml_features ORDER BY purchase_ts")
+            if args.as_of:
+                cur.execute("SELECT f.*, o.order_delivered_customer_date AS delivered_at "
+                            "FROM ml_features f LEFT JOIN orders o ON f.order_id=o.order_id "
+                            "ORDER BY f.purchase_ts, f.order_id")
+            else:
+                cur.execute("SELECT * FROM ml_features ORDER BY purchase_ts")
             df = pd.DataFrame(cur.fetchall(), columns=[d[0] for d in cur.description])
             # 尾端 censoring 量化：各購買月的「非 delivered / 無送達時間」占比
             cur.execute("""
@@ -130,7 +165,7 @@ def main():
         conn.close()
 
     for c in df.columns:
-        if c not in CAT_COLS + ["order_id", "purchase_ts"]:
+        if c not in CAT_COLS + ["order_id", "purchase_ts", "delivered_at"]:
             df[c] = pd.to_numeric(df[c], errors="coerce")
     df["ym"] = df["purchase_ts"].dt.strftime("%Y-%m")
 
@@ -142,9 +177,15 @@ def main():
     tv_sizes = sizes[sizes.index < test_start]
     val_start = month_boundary_cut(trainval, tv_sizes, 0.10)
 
-    tr = df[df["ym"] < val_start].copy()
-    va = df[(df["ym"] >= val_start) & (df["ym"] < test_start)].copy()
-    te = df[df["ym"] >= test_start].copy()
+    extra = {}
+    if args.as_of:
+        tr, va, te, audit = as_of_split(df)
+        extra["as_of"] = audit
+        print("[as-of]", audit)
+    else:
+        tr = df[df["ym"] < val_start].copy()
+        va = df[(df["ym"] >= val_start) & (df["ym"] < test_start)].copy()
+        te = df[df["ym"] >= test_start].copy()
     split_info = []
     for name, part in [("train", tr), ("val", va), ("test", te)]:
         split_info.append({"split": name, "months": f"{part['ym'].min()}~{part['ym'].max()}",
@@ -154,7 +195,7 @@ def main():
               f"{len(part):>6,} 列（{len(part)/len(df)*100:.1f}%）晚到率 {part['is_late'].mean():.4f}")
 
     # ---- 特徵準備（categorical levels 以訓練集為準）----
-    feats = [c for c in df.columns if c not in DROP_COLS]
+    feats = [c for c in tr.columns if c not in DROP_COLS]
     for c in CAT_COLS:
         levels = sorted(tr[c].dropna().unique())
         dtype = pd.CategoricalDtype(categories=levels)
@@ -270,6 +311,7 @@ def main():
     print(f"[figs] roc_curve / pr_curve / shap_summary → {FIG_DIR.relative_to(PROJECT_ROOT)}")
 
     METRICS_PATH.write_text(json.dumps({
+        **extra,
         "split": split_info, "test_prevalence": round(test_prev, 4),
         "best_iteration": int(model.best_iteration_), "threshold_val_maxf1": round(best_thr, 4),
         "results": results, "confusion_at_threshold": cm_thr, "confusion_at_0.5": cm_05,
