@@ -7,7 +7,7 @@
 
 ## 題 06 cohort 留存 × orders 覆蓋索引
 
-**假設**：cohort 查詢的 orders 端只需要 order_status / customer_id / order_purchase_timestamp 三欄，但現有索引皆不覆蓋此組合，優化器選擇全表掃描（叢集索引含全部欄位、較寬）。建三欄覆蓋索引後可 index-only scan（窄很多、且天然有序）。
+**假設**：cohort 查詢的 orders 端只需要 order_status / customer_id / order_purchase_timestamp 三欄，但現有索引皆不覆蓋此組合，預期優化器選擇全表掃描（叢集索引含全部欄位、較寬）。建三欄覆蓋索引後可 index-only scan（窄很多、且天然有序）。
 
 **索引**：`CREATE INDEX idx_exp_orders_cohort ON orders (order_status, customer_id, order_purchase_timestamp)`
 
@@ -200,10 +200,9 @@
 1. **招牌數字：選擇性查詢 + 覆蓋索引 = 9.2x**（60 ms → 6.4 ms，
    exp3）。738K 列全表掃描變成 index-only range scan，是索引威力的教科書場景。
 2. **十題型 OLAP 全表聚合，追加索引近乎無效**（exp1 0.99x、exp2 1.01x）。
-   EXPLAIN 揭示了原因：cohort 查詢的 orders 端**本來就走 Stage A 預建的
-   `idx_orders_status_purchase`**，優化器對實驗新增的覆蓋索引看都不看——
-   「先為已知查詢模式設計索引」的 Stage A 決策在此得到實測背書；而 window
-   物化（exp2）需要讀取全部欄位，索引序無從發揮。
+   EXPLAIN 揭示了原因：cohort 查詢的 orders 端在建索引前後都走外鍵索引
+   `fk_orders_customer`，並非假設中的全表掃描，優化器也沒有採用實驗新增的
+   覆蓋索引；而 window 物化（exp2）需要讀取全部欄位，索引序無從發揮。
 3. **方法論註記（誠實聲明）**：開發過程中同一 exp1 在冷快取下曾測得 1.34x 的
    「加速」，穩定暖快取後收斂到 ~1.0x——buffer pool 暖機是效能測試最常見的
    污染源，這正是「預熱 + 多次取中位數」流程存在的理由。本報告數字皆為
