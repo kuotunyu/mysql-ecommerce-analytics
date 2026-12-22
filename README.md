@@ -11,7 +11,7 @@
 |---|---|---|
 | 索引效能實驗 | **9.2× 加速**（59.6→6.4ms，覆蓋索引；並實證 OLAP 聚合追加索引無效 ~1.0×） | [INDEX_REPORT](results/INDEX_REPORT.md) |
 | 晚到預測 | **審查量相同時，兩版命中數接近**。原回顧與加入等待期的模型各審 1,860 筆，分別找出 199、197 筆晚到訂單 | [ML_REPORT](results/ML_REPORT.md) |
-| 客戶結構 | **96.9% 客戶只買一次**、6 個月累積二購率 3.2%——RFM/cohort 全部圍繞這個殘酷事實誠實設計 | [REPORT](reports/REPORT.md) |
+| 客戶結構 | **97.0% 客戶只買一次**、6 個月累積二購率 3.2%——RFM/cohort 全部圍繞這個殘酷事實誠實設計 | [REPORT](reports/REPORT.md) |
 
 ## 架構流程
 
@@ -24,7 +24,7 @@ flowchart LR
     M --> A["analysis/ 六主題<br/>REPORT.md（18 張圖）"]
     M --> I["索引效能實驗<br/>INDEX_REPORT"]
     M --> D["mining/<br/>RFM KMeans＋品類關聯規則"]
-    M -->|"ml/features.sql<br/>時點特徵（防洩漏）"| F["ml_features<br/>96,470 × 20"]
+    M -->|"ml/features.sql<br/>時點特徵（防洩漏）"| F["ml_features<br/>96,470 × 22（19 個特徵）"]
     F -->|"ml/train.py<br/>時間切分 + LightGBM + SHAP"| L["ML_REPORT"]
 ```
 
@@ -33,7 +33,7 @@ flowchart LR
 | Stage | 內容 | 主要交付 |
 |---|---|---|
 | A 倉庫 | Docker MySQL 8.4、9 表 schema（6 條 FK 孤兒實測 0）、ETL 155 萬列 21.5 秒、核對表驗證 | [schema.sql](schema.sql) |
-| B 分析與探勘 | 十題 SQL（一題一檔）＋六主題深度報告（21 查詢/18 圖）＋索引實驗＋RFM 分群＋關聯規則 | [SQL_REPORT](results/SQL_REPORT.md)、[REPORT](reports/REPORT.md)、[INDEX_REPORT](results/INDEX_REPORT.md)、[ASSOCIATION_REPORT](results/mining/ASSOCIATION_REPORT.md) |
+| B 分析與探勘 | 十題 SQL（一題一檔）＋六主題深度報告（26 查詢/18 圖）＋索引實驗＋RFM 分群＋關聯規則 | [SQL_REPORT](results/SQL_REPORT.md)、[REPORT](reports/REPORT.md)、[INDEX_REPORT](results/INDEX_REPORT.md)、[ASSOCIATION_REPORT](results/mining/ASSOCIATION_REPORT.md) |
 | C 機器學習 | SQL 時點特徵（200 筆性質測試＋4 手工案例防洩漏，**驗證不過不准訓練**）、LightGBM vs 三 baseline、SHAP | [ML_REPORT](results/ML_REPORT.md)、[ml/](ml/) |
 
 精選發現：晚到 8+ 天的訂單平均評分從 4.29 崩至 **1.70**（79.3% 給 1-2 星）；
@@ -46,17 +46,17 @@ flowchart LR
 make all        # db-up → fetch → etl → verify → sql → mine → train
 ```
 
-無 make 的環境（如 Windows）直接照抄對應指令：
+無 make 的環境（如 Windows，請用 Git Bash）直接照抄對應指令：
 
 | make 目標 | 等效指令 |
 |---|---|
 | `db-up` | `docker compose up -d --wait` |
 | `fetch` | `uv run python scripts/fetch_data.py`（需 `~/.kaggle` 憑證；已有 CSV 自動跳過） |
-| `etl` | `docker compose exec -T mysql sh -c '…mysql…' < schema.sql`＋`uv run python etl/load.py` |
+| `etl` | `docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --default-character-set=utf8mb4 -u"$MYSQL_USER" "$MYSQL_DATABASE"' < schema.sql`＋`uv run python etl/load.py` |
 | `verify` | `uv run python scripts/run_verify.py` |
 | `sql` | `uv run python scripts/run_sql.py`＋`uv run python scripts/run_analysis.py` |
 | `mine` | `uv run python mining/rfm_clustering.py`＋`uv run python mining/association_rules.py` |
-| `train` | `make features` 後 `uv run python ml/train.py` 重現原始回顧。另加 `--as-of` 做標籤可用時間敏感度分析，輸出至 `results/as_of/` |
+| `train` | `docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --default-character-set=utf8mb4 -u"$MYSQL_USER" "$MYSQL_DATABASE"' < ml/features.sql` 後 `uv run python ml/train.py` 重現原始回顧。另加 `--as-of` 做標籤可用時間敏感度分析，輸出至 `results/as_of/` |
 
 前置：Docker Desktop、[uv](https://docs.astral.sh/uv/)、`.env`（見 [.env.example](.env.example)）。
 無 Kaggle 憑證者可手動放 CSV 進 `data/raw/` 後從 `etl` 起跑。
@@ -169,8 +169,8 @@ erDiagram
   關聯規則的負面結果（99.2% 單品類訂單）如實呈現。
 - **防洩漏**：時點特徵「已揭曉/存在/在途」三口徑分離；性質測試曾實際抓到
   MySQL 整數相除截斷 bug；時間切分 train/val/test 嚴格遞增。
-- 模型可解釋性（SHAP 個體歸因、部分依賴）在我的另一個專案 **credit-default-xai**
-  有完整展開，本專案以全局重要度驗收特徵工程。
+- 模型可解釋性（SHAP、EBM 與歸因穩定度）在另一個專案
+  [credit-xai-audit](https://github.com/kuotunyu/credit-xai-audit) 有完整展開，本專案以全局重要度驗收特徵工程。
 
 ## 資料來源與授權
 

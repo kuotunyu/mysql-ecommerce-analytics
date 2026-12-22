@@ -116,12 +116,12 @@ levels 以訓練集為準；**不加 scale_pos_weight**（保機率排序，操�
 2. **est_days**——承諾越短（藍，圖右）風險越高：平台縮短承諾天數直接加大違約機率，
    它出現在 label 公式的一側但**在下單當下完全已知，不是洩漏**。
 3. **customer_state**——北部／東北部州拉高風險（呼應 Stage B 州別配送 3.4 倍差距）。
-4. **freight_total**——低運費（藍）偏高風險，與短程/輕件的承諾更緊有關。
+4. **freight_total**——高運費（紅）偏高風險、低運費（藍）偏低風險。
 5. **seller_hist_late_rate**——方向正確（高歷史率→高風險），但邊際貢獻已被
    州別/承諾天數吸收大半，與 Baseline C 的失效互為印證。
 
-> 模型可解釋性（SHAP 個體歸因、部分依賴、反事實）在我的另一個專案
-> **credit-default-xai** 有完整展開；本專案以全局重要度驗收特徵工程。
+> 模型可解釋性（SHAP、EBM 與歸因穩定度）在另一個專案
+> [credit-xai-audit](https://github.com/kuotunyu/credit-xai-audit) 有完整展開；本專案以全局重要度驗收特徵工程。
 
 ## 7. 限制與後續
 

@@ -48,25 +48,12 @@ uv run python scripts/run_verify.py    # row count 對帳 / FK 孤兒 / 抽樣 J
 
 ## 忘記密碼在哪
 
-`.env` 檔尾「# --- MySQL (mysql-ecommerce-analytics, Stage 1) ---」區塊（不進 git，只在這台電腦）。
+`.env` 檔尾「# --- MySQL (mysql-ecommerce-analytics) ---」區塊（不進 git，只在這台電腦）。
 
 ## Docker Desktop 跳錯誤視窗起不來
 
 跳「An unexpected error occurred」時 **按 Quit，絕對不要按 Reset to factory defaults**
-（會清光所有專案的 Docker 資料，不只這個）。這台機器的已知毛病、成因與修復步驟已記在
-我（Claude）的長期記憶裡——直接跟我說「Docker 又起不來了」即可，不用重新診斷。
-
-## 發佈到 GitHub（你自己決定時機，兩行搞定）
-
-本地 git 歷史已就緒（三個 commit：Stage A/B/C）。要發佈時在專案根目錄執行：
-
-```powershell
-gh repo create mysql-ecommerce-analytics --public --source=. --remote=origin --push --description "Olist e-commerce: MySQL 8.4 warehouse + SQL analytics/mining + LightGBM late-delivery prediction"
-gh repo edit --add-topic mysql --add-topic sql --add-topic docker --add-topic data-mining --add-topic machine-learning --add-topic lightgbm --add-topic e-commerce
-```
-
-（想先私人再轉公開：把 `--public` 換成 `--private`，之後 `gh repo edit --visibility public`。
-topics 無法在 create 時給，必須用第二行的 `gh repo edit`。）
+（會清光所有專案的 Docker 資料，不只這個）。
 
 ## 專案現況
 

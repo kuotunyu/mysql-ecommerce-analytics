@@ -1,5 +1,5 @@
 # mysql-ecommerce-analytics — 一鍵重現全流程
-# Windows 無 make 者：每個 target 都是單行指令，直接照抄執行即可（README 有對照表）。
+# Windows 無 make 者：請在 Git Bash 照抄 README 對照表的指令（本檔的 $$ 是 make 跳脫字元，不能直接照抄）。
 
 .PHONY: db-up fetch etl verify sql mine features test-ml train all
 
